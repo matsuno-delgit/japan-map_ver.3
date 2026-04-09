@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>日本地図 都道府県別マッピングツール</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script src="https://unpkg.com/topojson-client@3"></script>
+<style>
+:root { --primary: #1a237e; --primary-light: #e8eaf6; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', 'Hiragino Sans', 'Meiryo', sans-serif; background: #f0f2f5; color: #333; overflow: hidden; }
+
+.app-header {
+  background: linear-gradient(135deg, var(--primary) 0%, #283593 100%);
+  color: white; padding: 12px 24px; display: flex; align-items: center; justify-content: space-between;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15); height: 52px; z-index: 200; position: relative;
+}
+.app-header h1 { font-size: 18px; font-weight: 600; letter-spacing: 0.5px; }
+.header-actions { display: flex; gap: 6px; }
+.header-actions button {
+  background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25);
+  color: white; padding: 5px 12px; border-radius: 5px; cursor: pointer; font-size: 12px;
+}
+.header-actions button:hover { background: rgba(255,255,255,0.25); }
+
+.main-container { display: flex; height: calc(100vh - 52px); }
+.map-panel { flex: 1; position: relative; overflow: hidden; background: #dde3ea; }
+#map-svg { width: 100%; height: 100%; display: block; }
+
+.map-tooltip {
+  position: absolute; background: rgba(20,20,30,0.9); color: white;
+  padding: 6px 12px; border-radius: 5px; font-size: 13px; pointer-events: none;
+  display: none; z-index: 100; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+
+.side-panel { width: 420px; background: white; border-left: 1px solid #d0d0d0; display: flex; flex-direction: column; }
+.panel-tabs { display: flex; border-bottom: 2px solid #e0e0e0; background: #fafafa; flex-shrink: 0; }
+.panel-tab {
+  flex: 1; padding: 10px 6px; text-align: center; cursor: pointer; font-size: 12px;
+  font-weight: 500; color: #666; border: none; background: transparent;
+  border-bottom: 2px solid transparent; margin-bottom: -2px;
+}
+.panel-tab.active { color: var(--primary); border-bottom-color: var(--primary); background: white; }
+.panel-tab:hover:not(.active) { background: #f0f0f0; }
+.panel-content { flex: 1; overflow-y: auto; }
+
+.settings-group { padding: 14px 16px; border-bottom: 1px solid #eee; }
+.settings-group h3 {
+  font-size: 13px; margin-bottom: 10px; color: var(--primary);
+  display: flex; align-items: center; gap: 6px;
+}
+.settings-group h3 .badge {
+  display: inline-block; width: 22px; height: 22px; border-radius: 4px; text-align: center;
+  line-height: 22px; font-size: 12px; color: white; font-weight: 700;
+}
+.label-input {
+  width: 100%; font-size: 12px; padding: 5px 8px; border: 1px solid #ccc;
+  border-radius: 4px; margin-bottom: 8px;
+}
+.label-input:focus { outline: none; border-color: var(--primary); }
+
+.setting-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.setting-label { font-size: 12px; min-width: 78px; color: #555; }
+.color-wrap { display: flex; align-items: center; gap: 5px; }
+.color-wrap input[type="color"] {
+  width: 30px; height: 26px; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; padding: 1px;
+}
+.color-wrap input[type="text"] {
+  width: 74px; font-size: 11px; padding: 3px 5px; border: 1px solid #ccc;
+  border-radius: 3px; font-family: 'Consolas', monospace;
+}
+.setting-row input[type="range"] { flex: 1; max-width: 110px; }
+.setting-val { font-size: 11px; min-width: 32px; color: #888; text-align: right; }
+
+.bulk-actions { padding: 10px 14px; border-bottom: 1px solid #eee; display: flex; gap: 5px; flex-wrap: wrap; }
+.bulk-btn {
+  padding: 4px 8px; font-size: 11px; border: 1px solid #ccc; border-radius: 4px;
+  cursor: pointer; background: white;
+}
+.bulk-btn:hover { background: var(--primary-light); border-color: var(--primary); }
+.bulk-btn.danger { color: #c62828; }
+.bulk-btn.danger:hover { background: #ffebee; border-color: #c62828; }
+
+.pref-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.pref-table thead { position: sticky; top: 0; z-index: 5; }
+.pref-table th {
+  background: #f5f5f5; padding: 6px 2px; text-align: center;
+  border-bottom: 2px solid #ddd; font-weight: 600; font-size: 10px; color: #555;
+}
+.pref-table td { padding: 3px 2px; border-bottom: 1px solid #f0f0f0; text-align: center; }
+.pref-table tr:hover td { background: #f8f9ff; }
+.pref-name-cell {
+  text-align: left !important; font-weight: 500; padding-left: 8px !important;
+  cursor: pointer; color: #333; font-size: 11px;
+}
+.pref-name-cell:hover { color: var(--primary); }
+.pref-table input[type="checkbox"] { width: 14px; height: 14px; cursor: pointer; accent-color: var(--primary); }
+.region-row td {
+  background: var(--primary-light) !important; font-weight: 600; color: var(--primary);
+  font-size: 11px; padding: 5px 10px !important; text-align: left !important;
+}
+
+.num-control { display: inline-flex; align-items: center; gap: 1px; }
+.num-control button {
+  width: 18px; height: 18px; border: 1px solid #ccc; background: white;
+  cursor: pointer; font-size: 12px; line-height: 1; padding: 0; border-radius: 2px;
+}
+.num-control button:hover { background: var(--primary-light); }
+.num-control input {
+  width: 32px; text-align: center; font-size: 11px; padding: 2px; border: 1px solid #ccc;
+  border-radius: 2px; -moz-appearance: textfield;
+}
+.num-control input::-webkit-outer-spin-button,
+.num-control input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+.num-label-group { cursor: move; }
+.num-label-group text { user-select: none; }
+.num-leader-line { stroke-width: 1; stroke-dasharray: 3,2; fill: none; pointer-events: none; }
+
+.detail-popup {
+  position: absolute; background: white; border-radius: 10px;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.2); padding: 14px 16px; width: 260px;
+  z-index: 50; display: none; border: 1px solid #e0e0e0;
+}
+.detail-popup h4 { font-size: 15px; margin-bottom: 12px; color: var(--primary); padding-right: 20px; }
+.detail-popup .x-btn {
+  position: absolute; top: 6px; right: 10px; background: none; border: none;
+  font-size: 20px; cursor: pointer; color: #999; line-height: 1;
+}
+.detail-popup .x-btn:hover { color: #333; }
+.detail-opt { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+.detail-opt label { cursor: pointer; flex: 1; }
+.popup-num { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #eee; }
+.popup-num label { font-size: 12px; }
+
+#mapLegendGroup { cursor: move; }
+#mapLegendGroup rect.bg { fill: rgba(255,255,255,0.92); stroke: #aaa; stroke-width: 1; rx: 6; }
+
+.zoom-controls { position: absolute; top: 14px; right: 14px; display: flex; flex-direction: column; gap: 3px; }
+.zoom-btn {
+  width: 34px; height: 34px; background: white; border: 1px solid #c0c0c0;
+  border-radius: 5px; cursor: pointer; font-size: 18px; display: flex;
+  align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,0.1); color: #444;
+}
+.zoom-btn:hover { background: #f0f0f0; }
+
+.loading-overlay {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #dde3ea; z-index: 20;
+}
+.spinner {
+  width: 36px; height: 36px; border: 3px solid #ccc; border-top-color: var(--primary);
+  border-radius: 50%; animation: spin 0.7s linear infinite; margin-bottom: 12px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.count-badge {
+  display: inline-block; background: var(--primary); color: white; border-radius: 10px;
+  padding: 1px 6px; font-size: 10px; margin-left: 4px; font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .main-container { flex-direction: column; }
+  .map-panel { height: 55vh; }
+  .side-panel { width: 100%; height: 45vh; }
+}
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <h1>Japan Prefecture Map Tool</h1>
+  <div class="header-actions">
+    <button onclick="doExportJSON()">JSON保存</button>
+    <button onclick="document.getElementById('importInput').click()">JSON読込</button>
+    <button onclick="doExportSVG()">SVG出力</button>
+    <button onclick="doResetAll()">リセット</button>
+    <input type="file" id="importInput" accept=".json" style="display:none" onchange="doImportJSON(event)">
+  </div>
+</header>
+
+<div class="main-container">
+  <div class="map-panel" id="mapPanel">
+    <div class="loading-overlay" id="loadingOverlay">
+      <div class="spinner"></div>
+      <div style="font-size:14px;color:#666">地図データを読み込んでいます...</div>
+    </div>
+    <svg id="map-svg"></svg>
+    <div class="map-tooltip" id="mapTooltip"></div>
+
+    <div class="detail-popup" id="detailPopup">
+      <button class="x-btn" onclick="closePopup()">&times;</button>
+      <h4 id="popupTitle"></h4>
+      <div class="detail-opt">
+        <input type="checkbox" id="popFill" onchange="popupToggle('fill')">
+        <label for="popFill" id="popLabelFill">① 塗りつぶし</label>
+      </div>
+      <div class="detail-opt">
+        <input type="checkbox" id="popFill2" onchange="popupToggle('fill2')">
+        <label for="popFill2" id="popLabelFill2">② 塗りつぶし2</label>
+      </div>
+      <div class="detail-opt">
+        <input type="checkbox" id="popHatch" onchange="popupToggle('hatch')">
+        <label for="popHatch" id="popLabelHatch">③ 斜線</label>
+      </div>
+      <div class="detail-opt">
+        <input type="checkbox" id="popDot" onchange="popupToggle('dot')">
+        <label for="popDot" id="popLabelDot">④ ドット</label>
+      </div>
+      <div class="detail-opt">
+        <input type="checkbox" id="popBorder" onchange="popupToggle('border')">
+        <label for="popBorder" id="popLabelBorder">⑤ 枠線強調</label>
+      </div>
+      <div class="popup-num">
+        <label>数値:</label>
+        <div class="num-control">
+          <button onclick="popupNum(-1)">−</button>
+          <input type="number" id="popNumInput" min="0" max="50" value="0" onchange="popupNumSet(this.value)">
+          <button onclick="popupNum(1)">＋</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="zoom-controls">
+      <button class="zoom-btn" onclick="zoomIn()">+</button>
+      <button class="zoom-btn" onclick="zoomOut()">−</button>
+      <button class="zoom-btn" onclick="zoomReset()" style="font-size:14px">↺</button>
+    </div>
+  </div>
+
+  <div class="side-panel">
+    <div class="panel-tabs">
+      <button class="panel-tab active" data-tab="settings" onclick="switchTab('settings')">表示設定</button>
+      <button class="panel-tab" data-tab="table" onclick="switchTab('table')">
+        都道府県一覧<span class="count-badge" id="countBadge">0</span>
+      </button>
+    </div>
+
+    <div class="panel-content" id="settingsPanel">
+      <div class="settings-group">
+        <h3><span class="badge" style="background:#e53935">1</span> 塗りつぶし</h3>
+        <input type="text" class="label-input" id="labelFill" value="塗りつぶし" oninput="updateLabel('fill',this.value)" placeholder="項目名（例: ライフセレクト出店地域）">
+        <div class="setting-row">
+          <span class="setting-label">色</span>
+          <div class="color-wrap">
+            <input type="color" id="fillColor" value="#e53935" oninput="onColor('fill',this.value)">
+            <input type="text" id="fillColorHex" value="#e53935" onchange="onColorHex('fill',this.value)">
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">透明度</span>
+          <input type="range" id="fillOpacity" min="10" max="100" value="55" oninput="onRange('fillOpacity',this.value)">
+          <span class="setting-val" id="fillOpacityVal">55%</span>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <h3><span class="badge" style="background:#fb8c00">2</span> 塗りつぶし2 <span style="font-size:10px;color:#888;font-weight:400">(①と排他)</span></h3>
+        <input type="text" class="label-input" id="labelFill2" value="塗りつぶし2" oninput="updateLabel('fill2',this.value)" placeholder="項目名（例: 今年の出店地域）">
+        <div class="setting-row">
+          <span class="setting-label">色</span>
+          <div class="color-wrap">
+            <input type="color" id="fill2Color" value="#fb8c00" oninput="onColor('fill2',this.value)">
+            <input type="text" id="fill2ColorHex" value="#fb8c00" onchange="onColorHex('fill2',this.value)">
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">透明度</span>
+          <input type="range" id="fill2Opacity" min="10" max="100" value="70" oninput="onRange('fill2Opacity',this.value)">
+          <span class="setting-val" id="fill2OpacityVal">70%</span>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <h3><span class="badge" style="background:#1565c0">3</span> 斜線</h3>
+        <input type="text" class="label-input" id="labelHatch" value="斜線" oninput="updateLabel('hatch',this.value)" placeholder="項目名">
+        <div class="setting-row">
+          <span class="setting-label">色</span>
+          <div class="color-wrap">
+            <input type="color" id="hatchColor" value="#1565c0" oninput="onColor('hatch',this.value)">
+            <input type="text" id="hatchColorHex" value="#1565c0" onchange="onColorHex('hatch',this.value)">
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">線の太さ</span>
+          <input type="range" id="hatchWidth" min="1" max="5" value="2" step="0.5" oninput="onRange('hatchWidth',this.value)">
+          <span class="setting-val" id="hatchWidthVal">2px</span>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">線の間隔</span>
+          <input type="range" id="hatchSpacing" min="4" max="16" value="8" oninput="onRange('hatchSpacing',this.value)">
+          <span class="setting-val" id="hatchSpacingVal">8px</span>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <h3><span class="badge" style="background:#2e7d32">4</span> ドット</h3>
+        <input type="text" class="label-input" id="labelDot" value="ドット" oninput="updateLabel('dot',this.value)" placeholder="項目名">
+        <div class="setting-row">
+          <span class="setting-label">色</span>
+          <div class="color-wrap">
+            <input type="color" id="dotColor" value="#2e7d32" oninput="onColor('dot',this.value)">
+            <input type="text" id="dotColorHex" value="#2e7d32" onchange="onColorHex('dot',this.value)">
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">サイズ</span>
+          <input type="range" id="dotRadius" min="1" max="5" value="2.5" step="0.5" oninput="onRange('dotRadius',this.value)">
+          <span class="setting-val" id="dotRadiusVal">2.5px</span>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">間隔</span>
+          <input type="range" id="dotSpacing" min="5" max="16" value="8" oninput="onRange('dotSpacing',this.value)">
+          <span class="setting-val" id="dotSpacingVal">8px</span>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <h3><span class="badge" style="background:#d81b60">5</span> 枠線強調 <span style="font-size:10px;color:#888;font-weight:400">(他と併用可)</span></h3>
+        <input type="text" class="label-input" id="labelBorder" value="枠線強調" oninput="updateLabel('border',this.value)" placeholder="項目名（例: 直近で変化のあった県）">
+        <div class="setting-row">
+          <span class="setting-label">枠線色</span>
+          <div class="color-wrap">
+            <input type="color" id="borderColor" value="#d81b60" oninput="onColor('border',this.value)">
+            <input type="text" id="borderColorHex" value="#d81b60" onchange="onColorHex('border',this.value)">
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">枠線太さ</span>
+          <input type="range" id="borderWidth" min="1" max="6" value="2.5" step="0.5" oninput="onRange('borderWidth',this.value)">
+          <span class="setting-val" id="borderWidthVal">2.5px</span>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <h3>数値表示設定</h3>
+        <div class="setting-row">
+          <span class="setting-label">表示</span>
+          <label style="font-size:12px"><input type="checkbox" id="numShow" checked onchange="onNumShow(this.checked)"> 地図上に数値を表示</label>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">文字色</span>
+          <div class="color-wrap">
+            <input type="color" id="numColor" value="#000000" oninput="onColor('num',this.value)">
+            <input type="text" id="numColorHex" value="#000000" onchange="onColorHex('num',this.value)">
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">フォントサイズ</span>
+          <input type="range" id="numFontSize" min="8" max="40" value="14" oninput="onRange('numFontSize',this.value)">
+          <span class="setting-val" id="numFontSizeVal">14px</span>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">太字</span>
+          <label style="font-size:12px"><input type="checkbox" id="numBold" checked onchange="onNumBold(this.checked)"> 太字にする</label>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">縁取り</span>
+          <label style="font-size:12px"><input type="checkbox" id="numStroke" checked onchange="onNumStroke(this.checked)"> 白縁を付ける</label>
+        </div>
+        <div class="setting-row">
+          <button class="bulk-btn" style="margin-left:auto" onclick="resetAllNumOffsets()">位置をリセット</button>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <h3>凡例設定</h3>
+        <div class="setting-row">
+          <span class="setting-label">表示</span>
+          <label style="font-size:12px"><input type="checkbox" id="legendShow" checked onchange="onLegendShow(this.checked)"> 地図上に凡例を表示</label>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">サイズ</span>
+          <input type="range" id="legendScale" min="70" max="250" value="100" oninput="onRange('legendScale',this.value)">
+          <span class="setting-val" id="legendScaleVal">100%</span>
+        </div>
+        <div style="font-size:11px;color:#888;margin-top:4px">※ 凡例は地図上でドラッグして移動できます</div>
+      </div>
+
+      <div class="settings-group">
+        <h3>地図ベース設定</h3>
+        <div class="setting-row">
+          <span class="setting-label">背景色</span>
+          <div class="color-wrap">
+            <input type="color" id="baseColor" value="#e0e0e0" oninput="onColor('base',this.value)">
+            <input type="text" id="baseColorHex" value="#e0e0e0" onchange="onColorHex('base',this.value)">
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">境界線色</span>
+          <div class="color-wrap">
+            <input type="color" id="strokeColor" value="#666666" oninput="onColor('stroke',this.value)">
+            <input type="text" id="strokeColorHex" value="#666666" onchange="onColorHex('stroke',this.value)">
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">境界線太さ</span>
+          <input type="range" id="strokeWidth" min="0.2" max="2.5" value="0.7" step="0.1" oninput="onRange('strokeWidth',this.value)">
+          <span class="setting-val" id="strokeWidthVal">0.7px</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-content" id="tablePanel" style="display:none">
+      <div class="bulk-actions">
+        <button class="bulk-btn" onclick="bulkAll('fill',true)">全①塗</button>
+        <button class="bulk-btn" onclick="bulkAll('fill2',true)">全②塗2</button>
+        <button class="bulk-btn" onclick="bulkAll('hatch',true)">全③斜線</button>
+        <button class="bulk-btn" onclick="bulkAll('dot',true)">全④ドット</button>
+        <button class="bulk-btn" onclick="bulkAll('border',true)">全⑤枠線</button>
+        <button class="bulk-btn danger" onclick="bulkClear()">全解除</button>
+      </div>
+      <table class="pref-table">
+        <thead><tr>
+          <th style="width:24%">都道府県</th>
+          <th>①塗</th>
+          <th>②塗2</th>
+          <th>③斜</th>
+          <th>④ド</th>
+          <th>⑤枠</th>
+          <th style="width:20%">数値</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const PREFS = [
+  {c:1,n:"北海道",r:"北海道"},{c:2,n:"青森県",r:"東北"},{c:3,n:"岩手県",r:"東北"},
+  {c:4,n:"宮城県",r:"東北"},{c:5,n:"秋田県",r:"東北"},{c:6,n:"山形県",r:"東北"},
+  {c:7,n:"福島県",r:"東北"},{c:8,n:"茨城県",r:"関東"},{c:9,n:"栃木県",r:"関東"},
+  {c:10,n:"群馬県",r:"関東"},{c:11,n:"埼玉県",r:"関東"},{c:12,n:"千葉県",r:"関東"},
+  {c:13,n:"東京都",r:"関東"},{c:14,n:"神奈川県",r:"関東"},{c:15,n:"新潟県",r:"中部"},
+  {c:16,n:"富山県",r:"中部"},{c:17,n:"石川県",r:"中部"},{c:18,n:"福井県",r:"中部"},
+  {c:19,n:"山梨県",r:"中部"},{c:20,n:"長野県",r:"中部"},{c:21,n:"岐阜県",r:"中部"},
+  {c:22,n:"静岡県",r:"中部"},{c:23,n:"愛知県",r:"中部"},{c:24,n:"三重県",r:"近畿"},
+  {c:25,n:"滋賀県",r:"近畿"},{c:26,n:"京都府",r:"近畿"},{c:27,n:"大阪府",r:"近畿"},
+  {c:28,n:"兵庫県",r:"近畿"},{c:29,n:"奈良県",r:"近畿"},{c:30,n:"和歌山県",r:"近畿"},
+  {c:31,n:"鳥取県",r:"中国"},{c:32,n:"島根県",r:"中国"},{c:33,n:"岡山県",r:"中国"},
+  {c:34,n:"広島県",r:"中国"},{c:35,n:"山口県",r:"中国"},{c:36,n:"徳島県",r:"四国"},
+  {c:37,n:"香川県",r:"四国"},{c:38,n:"愛媛県",r:"四国"},{c:39,n:"高知県",r:"四国"},
+  {c:40,n:"福岡県",r:"九州"},{c:41,n:"佐賀県",r:"九州"},{c:42,n:"長崎県",r:"九州"},
+  {c:43,n:"熊本県",r:"九州"},{c:44,n:"大分県",r:"九州"},{c:45,n:"宮崎県",r:"九州"},
+  {c:46,n:"鹿児島県",r:"九州"},{c:47,n:"沖縄県",r:"九州"}
+];
+const prefMap = Object.fromEntries(PREFS.map(p=>[p.c,p]));
+
+const CIRCLED = ['','①','②','③','④','⑤','⑥','⑦','⑧','⑨','⑩','⑪','⑫','⑬','⑭','⑮','⑯','⑰','⑱','⑲','⑳',
+  '㉑','㉒','㉓','㉔','㉕','㉖','㉗','㉘','㉙','㉚','㉛','㉜','㉝','㉞','㉟','㊱','㊲','㊳','㊴','㊵',
+  '㊶','㊷','㊸','㊹','㊺','㊻','㊼','㊽','㊾','㊿'];
+function toCircled(n) { n = parseInt(n)||0; if (n<=0) return ''; if (n>50) return String(n); return CIRCLED[n]; }
+
+const blankState = () => ({ fill:false, fill2:false, hatch:false, dot:false, border:false, num:0, numDx:0, numDy:0 });
+const state = {};
+PREFS.forEach(p => { state[p.c] = blankState(); });
+
+const cfg = {
+  fillColor:'#e53935', fillOpacity:0.55,
+  fill2Color:'#fb8c00', fill2Opacity:0.70,
+  hatchColor:'#1565c0', hatchWidth:2, hatchSpacing:8,
+  dotColor:'#2e7d32', dotRadius:2.5, dotSpacing:8,
+  borderColor:'#d81b60', borderWidth:2.5,
+  baseColor:'#e0e0e0', strokeColor:'#666666', strokeWidth:0.7,
+  numColor:'#000000', numFontSize:14, numBold:true, numStroke:true, numShow:true,
+  legendShow:true, legendX:14, legendY:14, legendScale:1.0,
+  labels: { fill:'塗りつぶし', fill2:'塗りつぶし2', hatch:'斜線', dot:'ドット', border:'枠線強調' }
+};
+
+let svgEl, gMap, gLegend, zoomBehavior, pathGen;
+let prefBounds = {};
+let popupCode = null;
+
+(async function init() {
+  setupSVG();
+  await loadMap();
+  buildTable();
+  refreshLegend();
+  refreshBadge();
+  refreshPopupLabels();
+})();
+
+function setupSVG() {
+  const box = document.getElementById('mapPanel');
+  const W = box.clientWidth, H = box.clientHeight;
+  svgEl = d3.select('#map-svg').attr('viewBox', `0 0 ${W} ${H}`);
+
+  const defs = svgEl.append('defs');
+  const hp = defs.append('pattern').attr('id','pat-hatch')
+    .attr('patternUnits','userSpaceOnUse')
+    .attr('width', cfg.hatchSpacing).attr('height', cfg.hatchSpacing)
+    .attr('patternTransform','rotate(45)');
+  hp.append('line').attr('x1',0).attr('y1',0).attr('x2',0).attr('y2',cfg.hatchSpacing)
+    .attr('stroke',cfg.hatchColor).attr('stroke-width',cfg.hatchWidth);
+
+  const dp = defs.append('pattern').attr('id','pat-dot')
+    .attr('patternUnits','userSpaceOnUse')
+    .attr('width',cfg.dotSpacing).attr('height',cfg.dotSpacing);
+  dp.append('circle').attr('cx',cfg.dotSpacing/2).attr('cy',cfg.dotSpacing/2)
+    .attr('r',cfg.dotRadius).attr('fill',cfg.dotColor);
+
+  zoomBehavior = d3.zoom().scaleExtent([0.5,10])
+    .on('zoom', e => gMap.attr('transform', e.transform));
+  svgEl.call(zoomBehavior);
+  gMap = svgEl.append('g');
+  gLegend = svgEl.append('g').attr('id','mapLegendGroup');
+  applyLegendTransform();
+  setupLegendDrag();
+}
+
+async function loadMap() {
+  const urls = [
+    'https://raw.githubusercontent.com/dataofjapan/land/master/japan.topojson',
+    'https://unpkg.com/jpn-atlas@1/japan/japan.json'
+  ];
+  let topo = null;
+  for (const u of urls) {
+    try { const r = await fetch(u); if (r.ok) { topo = await r.json(); break; } } catch(_){}
+  }
+  if (!topo) {
+    document.getElementById('loadingOverlay').innerHTML =
+      '<div style="color:#c00;font-size:15px;text-align:center;padding:20px">地図データの読み込みに失敗しました。<br>インターネット接続を確認してください。</div>';
+    return;
+  }
+  document.getElementById('loadingOverlay').style.display = 'none';
+
+  const objKey = Object.keys(topo.objects)[0];
+  const geo = topojson.feature(topo, topo.objects[objKey]);
+
+  const enMap = {
+    'Hokkai Do':1,'Hokkaido':1,'Aomori':2,'Iwate':3,'Miyagi':4,'Akita':5,'Yamagata':6,'Fukushima':7,
+    'Ibaraki':8,'Tochigi':9,'Gunma':10,'Saitama':11,'Chiba':12,'Tokyo':13,'Kanagawa':14,
+    'Niigata':15,'Toyama':16,'Ishikawa':17,'Fukui':18,'Yamanashi':19,'Nagano':20,
+    'Gifu':21,'Shizuoka':22,'Aichi':23,'Mie':24,'Shiga':25,'Kyoto':26,
+    'Osaka':27,'Hyogo':28,'Nara':29,'Wakayama':30,'Tottori':31,'Shimane':32,
+    'Okayama':33,'Hiroshima':34,'Yamaguchi':35,'Tokushima':36,'Kagawa':37,
+    'Ehime':38,'Kochi':39,'Fukuoka':40,'Saga':41,'Nagasaki':42,'Kumamoto':43,
+    'Oita':44,'Miyazaki':45,'Kagoshima':46,'Okinawa':47
+  };
+  const nameMap = {};
+  PREFS.forEach(p => { nameMap[p.n]=p.c; nameMap[p.n.replace(/県|府|都|道$/,'')]=p.c; });
+
+  geo.features.forEach(f => {
+    const p = f.properties || {};
+    let code = null;
+    if (p.id && +p.id>=1 && +p.id<=47) code = +p.id;
+    else if (f.id && +f.id>=1 && +f.id<=47) code = +f.id;
+    if (!code && p.nam_ja) code = nameMap[p.nam_ja] || nameMap[p.nam_ja.replace(/県|府|都|道$/,'')];
+    if (!code && p.nam) {
+      const base = p.nam.replace(/ (Ken|Fu|To|Do)$/,'');
+      if (enMap[base]) code = enMap[base];
+    }
+    f._code = code;
+  });
+
+  const box = document.getElementById('mapPanel');
+  const W = box.clientWidth, H = box.clientHeight;
+  const proj = d3.geoMercator().fitSize([W*0.88, H*0.92], geo);
+  const [cx,cy] = proj.translate();
+  proj.translate([cx, cy + H*0.01]);
+  pathGen = d3.geoPath().projection(proj);
+
+  // Draw layers. Base path handles both fill (default color) and border stroke.
+  // Pattern 5 (border) is implemented as a separate top-layer path that overlays the base stroke.
+  const layers = ['base','fill-ov','fill2-ov','hatch-ov','dot-ov','border-ov'];
+  geo.features.forEach(f => {
+    if (!f._code) return;
+    const c = f._code;
+    layers.forEach(layer => {
+      const path = gMap.append('path').datum(f).attr('class', `layer-${layer}`).attr('data-c', c).attr('d', pathGen);
+      if (layer === 'base') {
+        path.attr('fill', cfg.baseColor).attr('stroke', cfg.strokeColor).attr('stroke-width', cfg.strokeWidth)
+          .style('cursor','pointer')
+          .on('mouseenter', ev => ttShow(ev,c)).on('mousemove', ttMove).on('mouseleave', ttHide)
+          .on('click', ev => openPopup(ev,c));
+      } else {
+        path.attr('fill','none').attr('stroke','none').attr('pointer-events','none');
+      }
+    });
+    // Land center for number label
+    const anchor = getLandCenter(f);
+    prefBounds[c] = { cx: anchor[0], cy: anchor[1] };
+
+    gMap.append('line').attr('class','num-leader-line').attr('data-c',c)
+      .attr('x1', anchor[0]).attr('y1', anchor[1])
+      .attr('x2', anchor[0]).attr('y2', anchor[1])
+      .attr('display','none');
+
+    const g = gMap.append('g').attr('class','num-label-group').attr('data-c',c)
+      .attr('transform', `translate(${anchor[0]},${anchor[1]})`)
+      .style('display','none');
+    g.append('text').attr('class','num-label')
+      .attr('text-anchor','middle').attr('dominant-baseline','central')
+      .text('');
+    setupNumDrag(g, c);
+  });
+
+  paint();
+}
+
+function getLandCenter(feature) {
+  const geom = feature.geometry;
+  if (!geom) return [0,0];
+  if (geom.type === 'Polygon') return pathGen.centroid(feature);
+  if (geom.type === 'MultiPolygon') {
+    let maxArea = -1, largest = null;
+    geom.coordinates.forEach(polyCoords => {
+      const sub = { type:'Feature', geometry:{ type:'Polygon', coordinates: polyCoords }, properties:{} };
+      const a = pathGen.area(sub);
+      if (a > maxArea) { maxArea = a; largest = sub; }
+    });
+    if (largest) return pathGen.centroid(largest);
+  }
+  return pathGen.centroid(feature);
+}
+
+function setupNumDrag(g, code) {
+  g.on('mousedown', function(ev) {
+    ev.stopPropagation();
+    ev.preventDefault();
+    const svgRect = svgEl.node().getBoundingClientRect();
+    const t0 = d3.zoomTransform(svgEl.node());
+    const startX = (ev.clientX - svgRect.left - t0.x) / t0.k;
+    const startY = (ev.clientY - svgRect.top - t0.y) / t0.k;
+    const initDx = state[code].numDx || 0;
+    const initDy = state[code].numDy || 0;
+    d3.select(window).on('mousemove.numdrag', function(e) {
+      const t = d3.zoomTransform(svgEl.node());
+      const cx = (e.clientX - svgRect.left - t.x) / t.k;
+      const cy = (e.clientY - svgRect.top - t.y) / t.k;
+      state[code].numDx = initDx + (cx - startX);
+      state[code].numDy = initDy + (cy - startY);
+      paintNum(code);
+    });
+    d3.select(window).on('mouseup.numdrag', function() {
+      d3.select(window).on('mousemove.numdrag', null).on('mouseup.numdrag', null);
+    });
+  });
+}
+
+function paintNum(code) {
+  const bb = prefBounds[code];
+  if (!bb) return;
+  const s = state[code];
+  const g = d3.select(`.num-label-group[data-c="${code}"]`);
+  const line = d3.select(`.num-leader-line[data-c="${code}"]`);
+  if (g.empty()) return;
+
+  if (cfg.numShow && s.num > 0) {
+    const dx = s.numDx || 0, dy = s.numDy || 0;
+    const lx = bb.cx + dx, ly = bb.cy + dy;
+    g.style('display', null).attr('transform', `translate(${lx},${ly})`);
+    const fs = cfg.numFontSize;
+    g.select('text')
+      .text(toCircled(s.num))
+      .attr('font-size', fs)
+      .attr('fill', cfg.numColor)
+      .attr('font-weight', cfg.numBold ? '700' : '400')
+      .attr('stroke', cfg.numStroke ? '#ffffff' : 'none')
+      .attr('stroke-width', cfg.numStroke ? Math.max(1, fs*0.15) : 0)
+      .attr('paint-order','stroke');
+    const dist = Math.hypot(dx, dy);
+    if (dist > fs * 0.8) {
+      line.attr('display', null)
+        .attr('x1', bb.cx).attr('y1', bb.cy)
+        .attr('x2', lx).attr('y2', ly)
+        .attr('stroke', cfg.numColor);
+    } else {
+      line.attr('display','none');
+    }
+  } else {
+    g.style('display','none');
+    line.attr('display','none');
+  }
+}
+
+function paint() {
+  PREFS.forEach(p => {
+    const s = state[p.c];
+    d3.selectAll(`.layer-base[data-c="${p.c}"]`)
+      .attr('fill', cfg.baseColor).attr('stroke', cfg.strokeColor).attr('stroke-width', cfg.strokeWidth);
+    d3.selectAll(`.layer-fill-ov[data-c="${p.c}"]`)
+      .attr('fill', s.fill ? cfg.fillColor : 'none').attr('fill-opacity', s.fill ? cfg.fillOpacity : 0);
+    d3.selectAll(`.layer-fill2-ov[data-c="${p.c}"]`)
+      .attr('fill', s.fill2 ? cfg.fill2Color : 'none').attr('fill-opacity', s.fill2 ? cfg.fill2Opacity : 0);
+    d3.selectAll(`.layer-hatch-ov[data-c="${p.c}"]`)
+      .attr('fill', s.hatch ? 'url(#pat-hatch)' : 'none');
+    d3.selectAll(`.layer-dot-ov[data-c="${p.c}"]`)
+      .attr('fill', s.dot ? 'url(#pat-dot)' : 'none');
+    // Pattern 5: border highlight (overlay on top)
+    d3.selectAll(`.layer-border-ov[data-c="${p.c}"]`)
+      .attr('fill', 'none')
+      .attr('stroke', s.border ? cfg.borderColor : 'none')
+      .attr('stroke-width', s.border ? cfg.borderWidth : 0)
+      .attr('stroke-linejoin','round');
+    paintNum(p.c);
+  });
+}
+
+function ttShow(ev, c) {
+  const p = prefMap[c]; if (!p) return;
+  const s = state[c];
+  const tags = [s.fill&&'①',s.fill2&&'②',s.hatch&&'③',s.dot&&'④',s.border&&'⑤'].filter(Boolean);
+  const t = document.getElementById('mapTooltip');
+  let txt = p.n;
+  if (tags.length) txt += ` [${tags.join(',')}]`;
+  if (s.num > 0) txt += ` ${toCircled(s.num)}`;
+  t.textContent = txt; t.style.display = 'block';
+}
+function ttMove(ev) {
+  const t = document.getElementById('mapTooltip');
+  const r = document.getElementById('mapPanel').getBoundingClientRect();
+  t.style.left = (ev.clientX - r.left + 14) + 'px';
+  t.style.top = (ev.clientY - r.top - 32) + 'px';
+}
+function ttHide() { document.getElementById('mapTooltip').style.display = 'none'; }
+
+function openPopup(ev, c) {
+  popupCode = c;
+  const p = prefMap[c]; if (!p) return;
+  const el = document.getElementById('detailPopup');
+  const r = document.getElementById('mapPanel').getBoundingClientRect();
+  let x = ev.clientX - r.left + 12, y = ev.clientY - r.top + 12;
+  if (x + 280 > r.width) x = r.width - 290;
+  if (y + 260 > r.height) y = r.height - 270;
+  el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.display = 'block';
+  document.getElementById('popupTitle').textContent = p.n;
+  document.getElementById('popFill').checked = state[c].fill;
+  document.getElementById('popFill2').checked = state[c].fill2;
+  document.getElementById('popHatch').checked = state[c].hatch;
+  document.getElementById('popDot').checked = state[c].dot;
+  document.getElementById('popBorder').checked = state[c].border;
+  document.getElementById('popNumInput').value = state[c].num;
+}
+function closePopup() { document.getElementById('detailPopup').style.display = 'none'; popupCode = null; }
+function popupToggle(type) {
+  if (!popupCode) return;
+  const ids = { fill:'popFill', fill2:'popFill2', hatch:'popHatch', dot:'popDot', border:'popBorder' };
+  const v = document.getElementById(ids[type]).checked;
+  state[popupCode][type] = v;
+  if (type === 'fill' && v) {
+    state[popupCode].fill2 = false;
+    document.getElementById('popFill2').checked = false;
+  } else if (type === 'fill2' && v) {
+    state[popupCode].fill = false;
+    document.getElementById('popFill').checked = false;
+  }
+  paint(); syncTableRow(popupCode); refreshBadge();
+}
+function popupNum(d) {
+  if (!popupCode) return;
+  let v = (state[popupCode].num||0) + d;
+  if (v < 0) v = 0; if (v > 50) v = 50;
+  state[popupCode].num = v;
+  document.getElementById('popNumInput').value = v;
+  paint(); syncTableRow(popupCode);
+}
+function popupNumSet(v) {
+  if (!popupCode) return;
+  v = parseInt(v)||0; if (v<0) v=0; if (v>50) v=50;
+  state[popupCode].num = v;
+  document.getElementById('popNumInput').value = v;
+  paint(); syncTableRow(popupCode);
+}
+
+function buildTable() {
+  let html = '', curR = '';
+  PREFS.forEach(p => {
+    if (p.r !== curR) { curR = p.r; html += `<tr class="region-row"><td colspan="7">${curR}</td></tr>`; }
+    const s = state[p.c];
+    html += `<tr id="tr-${p.c}">
+      <td class="pref-name-cell" onclick="focusPref(${p.c})">${p.n}</td>
+      <td><input type="checkbox" ${s.fill?'checked':''} data-c="${p.c}" data-t="fill" onchange="tblToggle(this)"></td>
+      <td><input type="checkbox" ${s.fill2?'checked':''} data-c="${p.c}" data-t="fill2" onchange="tblToggle(this)"></td>
+      <td><input type="checkbox" ${s.hatch?'checked':''} data-c="${p.c}" data-t="hatch" onchange="tblToggle(this)"></td>
+      <td><input type="checkbox" ${s.dot?'checked':''} data-c="${p.c}" data-t="dot" onchange="tblToggle(this)"></td>
+      <td><input type="checkbox" ${s.border?'checked':''} data-c="${p.c}" data-t="border" onchange="tblToggle(this)"></td>
+      <td><div class="num-control">
+        <button onclick="tblNum(${p.c},-1)">−</button>
+        <input type="number" min="0" max="50" value="${s.num}" onchange="tblNumSet(${p.c},this.value)">
+        <button onclick="tblNum(${p.c},1)">＋</button>
+      </div></td>
+    </tr>`;
+  });
+  document.getElementById('tbody').innerHTML = html;
+}
+function tblToggle(el) {
+  const c = +el.dataset.c, t = el.dataset.t;
+  state[c][t] = el.checked;
+  if (t === 'fill' && el.checked) state[c].fill2 = false;
+  else if (t === 'fill2' && el.checked) state[c].fill = false;
+  paint(); syncTableRow(c); refreshBadge();
+  if (popupCode === c) {
+    document.getElementById('popFill').checked = state[c].fill;
+    document.getElementById('popFill2').checked = state[c].fill2;
+    document.getElementById('popHatch').checked = state[c].hatch;
+    document.getElementById('popDot').checked = state[c].dot;
+    document.getElementById('popBorder').checked = state[c].border;
+  }
+}
+function tblNum(c, d) {
+  let v = (state[c].num||0) + d;
+  if (v<0) v=0; if (v>50) v=50;
+  state[c].num = v;
+  syncTableRow(c); paint();
+  if (popupCode===c) document.getElementById('popNumInput').value = v;
+}
+function tblNumSet(c, v) {
+  v = parseInt(v)||0; if (v<0) v=0; if (v>50) v=50;
+  state[c].num = v;
+  syncTableRow(c); paint();
+  if (popupCode===c) document.getElementById('popNumInput').value = v;
+}
+function syncTableRow(c) {
+  const row = document.getElementById('tr-'+c);
+  if (!row) return;
+  const cbs = row.querySelectorAll('input[type="checkbox"]');
+  const s = state[c];
+  cbs[0].checked = s.fill; cbs[1].checked = s.fill2; cbs[2].checked = s.hatch; cbs[3].checked = s.dot; cbs[4].checked = s.border;
+  const numIn = row.querySelector('input[type="number"]');
+  if (numIn) numIn.value = s.num;
+}
+
+function bulkAll(type, val) {
+  PREFS.forEach(p => {
+    state[p.c][type] = val;
+    if (val && type==='fill') state[p.c].fill2 = false;
+    if (val && type==='fill2') state[p.c].fill = false;
+  });
+  paint(); buildTable(); refreshBadge();
+}
+function bulkClear() {
+  PREFS.forEach(p => { state[p.c] = blankState(); });
+  paint(); buildTable(); refreshBadge();
+}
+
+function onColor(key, val) {
+  const map = {
+    fill:['fillColor','fillColorHex'], fill2:['fill2Color','fill2ColorHex'],
+    hatch:['hatchColor','hatchColorHex'], dot:['dotColor','dotColorHex'],
+    border:['borderColor','borderColorHex'],
+    base:['baseColor','baseColorHex'], stroke:['strokeColor','strokeColorHex'],
+    num:['numColor','numColorHex']
+  };
+  cfg[map[key][0]] = val;
+  document.getElementById(map[key][1]).value = val;
+  if (key==='hatch') refreshHatchPat();
+  if (key==='dot') refreshDotPat();
+  paint(); refreshLegend();
+}
+function onColorHex(key, val) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(val)) return;
+  const map = { fill:'fillColor', fill2:'fill2Color', hatch:'hatchColor', dot:'dotColor',
+    border:'borderColor', base:'baseColor', stroke:'strokeColor', num:'numColor' };
+  document.getElementById(map[key]).value = val;
+  onColor(key, val);
+}
+function onRange(id, val) {
+  const v = parseFloat(val);
+  const setVal = (suffix) => document.getElementById(id+'Val').textContent = val + suffix;
+  if (id==='fillOpacity') { cfg.fillOpacity=v/100; setVal('%'); }
+  else if (id==='fill2Opacity') { cfg.fill2Opacity=v/100; setVal('%'); }
+  else if (id==='hatchWidth') { cfg.hatchWidth=v; setVal('px'); refreshHatchPat(); }
+  else if (id==='hatchSpacing') { cfg.hatchSpacing=v; setVal('px'); refreshHatchPat(); }
+  else if (id==='dotRadius') { cfg.dotRadius=v; setVal('px'); refreshDotPat(); }
+  else if (id==='dotSpacing') { cfg.dotSpacing=v; setVal('px'); refreshDotPat(); }
+  else if (id==='borderWidth') { cfg.borderWidth=v; setVal('px'); }
+  else if (id==='strokeWidth') { cfg.strokeWidth=v; setVal('px'); }
+  else if (id==='numFontSize') { cfg.numFontSize=v; setVal('px'); }
+  else if (id==='legendScale') { cfg.legendScale=v/100; setVal('%'); applyLegendTransform(); }
+  paint(); refreshLegend();
+}
+function applyLegendTransform() {
+  if (gLegend) gLegend.attr('transform', `translate(${cfg.legendX},${cfg.legendY}) scale(${cfg.legendScale})`);
+}
+function resetAllNumOffsets() {
+  PREFS.forEach(p => { state[p.c].numDx = 0; state[p.c].numDy = 0; });
+  paint();
+}
+function refreshHatchPat() {
+  const p = d3.select('#pat-hatch');
+  p.attr('width',cfg.hatchSpacing).attr('height',cfg.hatchSpacing);
+  p.select('line').attr('y2',cfg.hatchSpacing).attr('stroke',cfg.hatchColor).attr('stroke-width',cfg.hatchWidth);
+}
+function refreshDotPat() {
+  const p = d3.select('#pat-dot');
+  p.attr('width',cfg.dotSpacing).attr('height',cfg.dotSpacing);
+  p.select('circle').attr('cx',cfg.dotSpacing/2).attr('cy',cfg.dotSpacing/2).attr('r',cfg.dotRadius).attr('fill',cfg.dotColor);
+}
+function onNumShow(v) { cfg.numShow = v; paint(); }
+function onNumBold(v) { cfg.numBold = v; paint(); }
+function onNumStroke(v) { cfg.numStroke = v; paint(); }
+function onLegendShow(v) { cfg.legendShow = v; refreshLegend(); }
+function updateLabel(key, val) {
+  cfg.labels[key] = val || key;
+  refreshLegend();
+  refreshPopupLabels();
+}
+function refreshPopupLabels() {
+  document.getElementById('popLabelFill').textContent = '① ' + cfg.labels.fill;
+  document.getElementById('popLabelFill2').textContent = '② ' + cfg.labels.fill2;
+  document.getElementById('popLabelHatch').textContent = '③ ' + cfg.labels.hatch;
+  document.getElementById('popLabelDot').textContent = '④ ' + cfg.labels.dot;
+  document.getElementById('popLabelBorder').textContent = '⑤ ' + cfg.labels.border;
+}
+
+function refreshLegend() {
+  if (!gLegend) return;
+  gLegend.selectAll('*').remove();
+  if (!cfg.legendShow) return;
+
+  const items = [
+    { type:'fill',   label:'① ' + cfg.labels.fill },
+    { type:'fill2',  label:'② ' + cfg.labels.fill2 },
+    { type:'hatch',  label:'③ ' + cfg.labels.hatch },
+    { type:'dot',    label:'④ ' + cfg.labels.dot },
+    { type:'border', label:'⑤ ' + cfg.labels.border }
+  ];
+
+  const padX = 10, padY = 10, swW = 26, swH = 17, gap = 8, lh = 23;
+  let maxLabel = 0;
+  items.forEach(i => { maxLabel = Math.max(maxLabel, i.label.length); });
+  const boxW = padX*2 + swW + gap + maxLabel * 8 + 10;
+  const boxH = padY*2 + items.length * lh + 6;
+
+  gLegend.append('rect').attr('class','bg').attr('width', boxW).attr('height', boxH);
+
+  gLegend.append('text').attr('x', padX).attr('y', padY + 2)
+    .attr('font-size', 12).attr('font-weight', 700).attr('fill','#333')
+    .attr('dominant-baseline','hanging').text('凡例');
+
+  const defs = gLegend.append('defs');
+  defs.append('pattern').attr('id','leg-hatch').attr('patternUnits','userSpaceOnUse')
+    .attr('width',cfg.hatchSpacing).attr('height',cfg.hatchSpacing).attr('patternTransform','rotate(45)')
+    .append('line').attr('x1',0).attr('y1',0).attr('x2',0).attr('y2',cfg.hatchSpacing)
+    .attr('stroke',cfg.hatchColor).attr('stroke-width',cfg.hatchWidth);
+  defs.append('pattern').attr('id','leg-dot').attr('patternUnits','userSpaceOnUse')
+    .attr('width',cfg.dotSpacing).attr('height',cfg.dotSpacing)
+    .append('circle').attr('cx',cfg.dotSpacing/2).attr('cy',cfg.dotSpacing/2)
+    .attr('r',cfg.dotRadius).attr('fill',cfg.dotColor);
+
+  items.forEach((it, i) => {
+    const y = padY + 20 + i * lh;
+    gLegend.append('rect').attr('x', padX).attr('y', y).attr('width', swW).attr('height', swH)
+      .attr('fill','#f5f5f5').attr('stroke','#bbb').attr('stroke-width',0.5);
+    if (it.type === 'fill') {
+      gLegend.append('rect').attr('x', padX).attr('y', y).attr('width', swW).attr('height', swH)
+        .attr('fill', cfg.fillColor).attr('fill-opacity', cfg.fillOpacity);
+    } else if (it.type === 'fill2') {
+      gLegend.append('rect').attr('x', padX).attr('y', y).attr('width', swW).attr('height', swH)
+        .attr('fill', cfg.fill2Color).attr('fill-opacity', cfg.fill2Opacity);
+    } else if (it.type === 'hatch') {
+      gLegend.append('rect').attr('x', padX).attr('y', y).attr('width', swW).attr('height', swH)
+        .attr('fill', 'url(#leg-hatch)');
+    } else if (it.type === 'dot') {
+      gLegend.append('rect').attr('x', padX).attr('y', y).attr('width', swW).attr('height', swH)
+        .attr('fill', 'url(#leg-dot)');
+    } else if (it.type === 'border') {
+      // Highlighted border sample
+      gLegend.append('rect').attr('x', padX+1).attr('y', y+1).attr('width', swW-2).attr('height', swH-2)
+        .attr('fill', '#f5f5f5')
+        .attr('stroke', cfg.borderColor).attr('stroke-width', Math.min(cfg.borderWidth, 3));
+    }
+    gLegend.append('text').attr('x', padX + swW + gap).attr('y', y + swH/2)
+      .attr('font-size', 12).attr('fill','#333').attr('dominant-baseline','central')
+      .text(it.label);
+  });
+}
+
+function setupLegendDrag() {
+  let dragOffset = null;
+  gLegend.on('mousedown', function(ev) {
+    const svgRect = svgEl.node().getBoundingClientRect();
+    const px = ev.clientX - svgRect.left, py = ev.clientY - svgRect.top;
+    dragOffset = { dx: px - cfg.legendX, dy: py - cfg.legendY };
+    ev.preventDefault();
+    ev.stopPropagation();
+  });
+  d3.select(window).on('mousemove.legend', function(ev) {
+    if (!dragOffset) return;
+    const svgRect = svgEl.node().getBoundingClientRect();
+    cfg.legendX = ev.clientX - svgRect.left - dragOffset.dx;
+    cfg.legendY = ev.clientY - svgRect.top - dragOffset.dy;
+    applyLegendTransform();
+  });
+  d3.select(window).on('mouseup.legend', () => { dragOffset = null; });
+}
+
+function refreshBadge() {
+  let cnt = 0;
+  PREFS.forEach(p => { const s=state[p.c]; if(s.fill||s.fill2||s.hatch||s.dot||s.border||s.num>0) cnt++; });
+  document.getElementById('countBadge').textContent = cnt;
+}
+
+function switchTab(t) {
+  document.querySelectorAll('.panel-tab').forEach(el => el.classList.toggle('active', el.dataset.tab===t));
+  document.getElementById('settingsPanel').style.display = t==='settings'?'block':'none';
+  document.getElementById('tablePanel').style.display = t==='table'?'block':'none';
+}
+
+function focusPref(c) {
+  const el = d3.select(`.layer-base[data-c="${c}"]`);
+  if (el.empty()) return;
+  const bounds = pathGen.bounds(el.datum());
+  const box = document.getElementById('mapPanel');
+  const W = box.clientWidth, H = box.clientHeight;
+  const dx = bounds[1][0]-bounds[0][0], dy = bounds[1][1]-bounds[0][1];
+  const mx = (bounds[0][0]+bounds[1][0])/2, my = (bounds[0][1]+bounds[1][1])/2;
+  const scale = Math.min(8, 0.7/Math.max(dx/W, dy/H));
+  svgEl.transition().duration(600).call(
+    zoomBehavior.transform,
+    d3.zoomIdentity.translate(W/2 - scale*mx, H/2 - scale*my).scale(scale)
+  );
+}
+function zoomIn() { svgEl.transition().duration(250).call(zoomBehavior.scaleBy, 1.5); }
+function zoomOut() { svgEl.transition().duration(250).call(zoomBehavior.scaleBy, 0.67); }
+function zoomReset() { svgEl.transition().duration(400).call(zoomBehavior.transform, d3.zoomIdentity); }
+
+function doExportJSON() {
+  const data = { version:3, state, cfg };
+  const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'japan-map-config.json'; a.click();
+}
+function doImportJSON(ev) {
+  const file = ev.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const d = JSON.parse(e.target.result);
+      if (d.state) {
+        Object.keys(d.state).forEach(k => {
+          if (state[k]) state[k] = Object.assign(blankState(), d.state[k]);
+        });
+      }
+      if (d.cfg) {
+        Object.assign(cfg, d.cfg);
+        if (!cfg.labels) cfg.labels = {fill:'塗りつぶし',fill2:'塗りつぶし2',hatch:'斜線',dot:'ドット',border:'枠線強調'};
+        if (!cfg.labels.border) cfg.labels.border = '枠線強調';
+        syncSettingsUI();
+        refreshHatchPat(); refreshDotPat();
+        applyLegendTransform();
+      }
+      paint(); buildTable(); refreshLegend(); refreshBadge(); refreshPopupLabels();
+    } catch(err) { alert('読み込みエラー: '+err.message); }
+  };
+  reader.readAsText(file);
+  ev.target.value = '';
+}
+function syncSettingsUI() {
+  const setIf = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  setIf('fillColor', cfg.fillColor); setIf('fillColorHex', cfg.fillColor);
+  setIf('fill2Color', cfg.fill2Color); setIf('fill2ColorHex', cfg.fill2Color);
+  setIf('hatchColor', cfg.hatchColor); setIf('hatchColorHex', cfg.hatchColor);
+  setIf('dotColor', cfg.dotColor); setIf('dotColorHex', cfg.dotColor);
+  setIf('borderColor', cfg.borderColor); setIf('borderColorHex', cfg.borderColor);
+  setIf('baseColor', cfg.baseColor); setIf('baseColorHex', cfg.baseColor);
+  setIf('strokeColor', cfg.strokeColor); setIf('strokeColorHex', cfg.strokeColor);
+  setIf('numColor', cfg.numColor); setIf('numColorHex', cfg.numColor);
+  setIf('fillOpacity', cfg.fillOpacity*100); setText('fillOpacityVal', Math.round(cfg.fillOpacity*100)+'%');
+  setIf('fill2Opacity', cfg.fill2Opacity*100); setText('fill2OpacityVal', Math.round(cfg.fill2Opacity*100)+'%');
+  setIf('hatchWidth', cfg.hatchWidth); setText('hatchWidthVal', cfg.hatchWidth+'px');
+  setIf('hatchSpacing', cfg.hatchSpacing); setText('hatchSpacingVal', cfg.hatchSpacing+'px');
+  setIf('dotRadius', cfg.dotRadius); setText('dotRadiusVal', cfg.dotRadius+'px');
+  setIf('dotSpacing', cfg.dotSpacing); setText('dotSpacingVal', cfg.dotSpacing+'px');
+  setIf('borderWidth', cfg.borderWidth); setText('borderWidthVal', cfg.borderWidth+'px');
+  setIf('strokeWidth', cfg.strokeWidth); setText('strokeWidthVal', cfg.strokeWidth+'px');
+  setIf('numFontSize', cfg.numFontSize); setText('numFontSizeVal', cfg.numFontSize+'px');
+  setIf('legendScale', Math.round(cfg.legendScale*100)); setText('legendScaleVal', Math.round(cfg.legendScale*100)+'%');
+  setIf('labelFill', cfg.labels.fill); setIf('labelFill2', cfg.labels.fill2);
+  setIf('labelHatch', cfg.labels.hatch); setIf('labelDot', cfg.labels.dot);
+  setIf('labelBorder', cfg.labels.border);
+  document.getElementById('numShow').checked = !!cfg.numShow;
+  document.getElementById('numBold').checked = !!cfg.numBold;
+  document.getElementById('numStroke').checked = !!cfg.numStroke;
+  document.getElementById('legendShow').checked = !!cfg.legendShow;
+}
+function doExportSVG() {
+  const clone = document.getElementById('map-svg').cloneNode(true);
+  const blob = new Blob([new XMLSerializer().serializeToString(clone)], {type:'image/svg+xml'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'japan-map.svg'; a.click();
+}
+function doResetAll() {
+  if (!confirm('全ての設定をリセットしますか？')) return;
+  PREFS.forEach(p => { state[p.c] = blankState(); });
+  paint(); buildTable(); refreshBadge();
+}
+
+document.getElementById('mapPanel').addEventListener('click', ev => {
+  if (!ev.target.closest('.detail-popup') && !ev.target.closest('.layer-base') && !ev.target.closest('#mapLegendGroup') && !ev.target.closest('.num-label-group')) closePopup();
+});
+window.addEventListener('resize', () => {
+  const box = document.getElementById('mapPanel');
+  svgEl.attr('viewBox', `0 0 ${box.clientWidth} ${box.clientHeight}`);
+});
+</script>
+</body>
+</html>
